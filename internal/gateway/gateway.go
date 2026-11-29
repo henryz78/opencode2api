@@ -270,6 +270,10 @@ func requestShapeFrom(ctx context.Context) requestShape {
 
 func (g *Gateway) handleInference(external wire.Protocol) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if !g.cfg.HasUpstreamCredentials() {
+			wire.WriteError(w, external, http.StatusServiceUnavailable, "no upstream credentials configured; open the WebUI to add Zen/Go API keys, connect OAuth, or enable anonymous access", "upstream_unconfigured", "")
+			return
+		}
 		r = r.WithContext(context.WithValue(r.Context(), requestShapeContextKey{}, &requestShape{}))
 		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxRequestBody))
 		if err != nil {
@@ -569,6 +573,10 @@ func (w *deferredStreamWriter) Flush() {
 // or responses model belongs on its own endpoint, where the bridge can convert
 // it.
 func (g *Gateway) handleSystemOne(w http.ResponseWriter, r *http.Request) {
+	if !g.cfg.HasUpstreamCredentials() {
+		wire.WriteError(w, wire.SystemOne, http.StatusServiceUnavailable, "no upstream credentials configured; open the WebUI to add Zen/Go API keys, connect OAuth, or enable anonymous access", "upstream_unconfigured", "")
+		return
+	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxRequestBody))
 	if err != nil {
 		wire.WriteError(w, wire.SystemOne, http.StatusBadRequest, "request body is too large or unreadable", "invalid_request_error", "")

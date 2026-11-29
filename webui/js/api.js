@@ -52,6 +52,9 @@ export async function api(path, options = {}) {
 // Client-facing API base derived from the configured listen address.
 export function derivedAPIBase() {
   const config = store.get("config");
+  if (config?.effective?.listen && config.effective.listen === config.effective.webui_listen) {
+    return location.origin;
+  }
   const listen = config?.effective?.listen || config?.listen || ":8080";
   const match = listen.match(/^\[.*\]:(\d+)$/) || listen.match(/:(\d+)$/);
   const port = match?.[1] || "8080";

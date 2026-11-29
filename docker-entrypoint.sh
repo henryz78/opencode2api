@@ -10,9 +10,17 @@ listen_address=${LISTEN_ADDRESS:-}
 webui_listen_address=${WEBUI_LISTEN_ADDRESS:-}
 
 if [ "$(id -u)" = "0" ]; then
-    mkdir -p "$state_dir"
-    chown opencode2api:opencode2api "$state_dir"
-    exec su-exec opencode2api:opencode2api "$0" "$@"
+    config_dir=$(dirname "$config_path")
+    mkdir -p "$state_dir" "$config_dir"
+    chown opencode2api:opencode2api "$state_dir" "$config_dir" 2>/dev/null || true
+    chown -R opencode2api:opencode2api "$state_dir" 2>/dev/null || true
+    if [ "$config_dir" != "$state_dir" ]; then
+        chown -R opencode2api:opencode2api "$config_dir" 2>/dev/null || true
+    fi
+    if su-exec opencode2api:opencode2api test -w "$config_dir"; then
+        exec su-exec opencode2api:opencode2api "$0" "$@"
+    fi
+    printf '%s\n' "Warning: $config_dir is not writable by opencode2api; continuing as root." >&2
 fi
 
 if [ "$#" -gt 0 ]; then
@@ -35,11 +43,6 @@ if [ ! -f "$config_path" ]; then
         cp "$config_seed_path" "$config_path"
         seed_container_listen "$config_path"
         printf '%s\n' "Initialized $config_path from $config_seed_path."
-    else
-        cp /app/config.example.json "$config_path"
-        seed_container_listen "$config_path"
-        printf '%s\n' \
-            "config.json not found; created $config_path. Set API keys or enable anonymous mode, and change the WebUI password before use."
     fi
 fi
 

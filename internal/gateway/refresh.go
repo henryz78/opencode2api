@@ -166,6 +166,9 @@ func (g *Gateway) applyProxyHealthResult(result proxyHealthResult, source string
 // RefreshCatalog refreshes the catalog once. Concurrent or overlapping executions
 // on this gateway are skipped via g.refreshMu.
 func (g *Gateway) RefreshCatalog(ctx context.Context) {
+	if !g.cfg.HasUpstreamCredentials() {
+		return
+	}
 	if !g.refreshMu.TryLock() {
 		return
 	}

@@ -169,7 +169,7 @@ func (a *Server) csrf(next http.Handler) http.Handler {
 			if requestIsSecure(r) {
 				expectedScheme = "https"
 			}
-			if err != nil || !strings.EqualFold(parsed.Host, r.Host) || !strings.EqualFold(parsed.Scheme, expectedScheme) {
+			if err != nil || !strings.EqualFold(parsed.Scheme, expectedScheme) || !strings.EqualFold(normalizeHostPort(parsed.Host, parsed.Scheme), normalizeHostPort(r.Host, expectedScheme)) {
 				writeAdminError(w, http.StatusForbidden, "origin_failed", "request origin does not match this server")
 				return
 			}
@@ -349,10 +349,34 @@ func clientIP(r *http.Request) string {
 
 // requestIsSecure reports whether the browser reached the server over TLS,
 // directly or, for the cookie's Secure flag and the CSRF origin check, through
-// a proxy that sets X-Forwarded-Proto to https.
+// one or more reverse proxies that set X-Forwarded-Proto (or X-Forwarded-Scheme)
+// to https.
 func requestIsSecure(r *http.Request) bool {
 	if r == nil {
 		return false
 	}
-	return r.TLS != nil || strings.EqualFold(strings.TrimSpace(r.Header.Get("X-Forwarded-Proto")), "https")
+	if r.TLS != nil {
+		return true
+	}
+	if proto := r.Header.Get("X-Forwarded-Proto"); proto != "" {
+		first, _, _ := strings.Cut(proto, ",")
+		if strings.EqualFold(strings.TrimSpace(first), "https") {
+			return true
+		}
+	}
+	return strings.EqualFold(strings.TrimSpace(r.Header.Get("X-Forwarded-Scheme")), "https")
+}
+
+func normalizeHostPort(host, scheme string) string {
+	h, port, err := net.SplitHostPort(host)
+	if err != nil {
+		return host
+	}
+	if (strings.EqualFold(scheme, "https") && port == "443") || (strings.EqualFold(scheme, "http") && port == "80") {
+		if strings.Contains(h, ":") {
+			return "[" + h + "]"
+		}
+		return h
+	}
+	return host
 }

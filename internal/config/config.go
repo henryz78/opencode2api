@@ -322,6 +322,27 @@ func (cfg PerformanceConfig) AttemptTimeout(requestTimeout time.Duration) time.D
 	return requestTimeout
 }
 
+// HasUpstreamCredentials reports whether at least one upstream channel
+// (Zen/Go API key, OAuth connection, or anonymous access) is configured.
+func (cfg Config) HasUpstreamCredentials() bool {
+	return cfg.Anonymous || len(cfg.ZenKeys) > 0 || len(cfg.GoKeys) > 0 || cfg.GoOAuth != nil || cfg.ZenOAuth != nil
+}
+
+func defaultConfig() Config {
+	return Config{
+		Listen:      "127.0.0.1:8080",
+		Anonymous:   false,
+		Warp:        WarpConfig{PoolSize: 2, Stack: string(warp.DefaultStack)},
+		Upstream:    UpstreamConfig{Zen: "https://opencode.ai/zen", Go: "https://opencode.ai/zen/go", Anonymous: "https://opencode.ai/inference"},
+		Retry:       RetryConfig{MaxAttempts: 3, TimeoutSeconds: 300},
+		Models:      ModelsConfig{RefreshSeconds: 300, Protocols: map[string]string{}},
+		Performance: PerformanceConfig{MaxIdleConns: 2048, MaxIdleConnsPerHost: 256, MaxConnsPerHost: 0, IdleConnTimeoutSeconds: 120, ConnectTimeoutSeconds: 5, FailureCooldownSeconds: 15},
+		Logging:     LoggingConfig{Level: "info", RingSize: 2000},
+		WebUI:       WebUIConfig{Listen: "0.0.0.0:8081", SessionTTLMinutes: 720},
+		Prefer:      TierGo,
+	}
+}
+
 // Load reads the config file at path, strips its // and /* */ comments, and
 // decodes it over the built-in defaults. Decoding is strict: unknown fields
 // and anything after the first JSON value are errors. The result is then
@@ -339,18 +360,7 @@ func Load(path string) (Config, error) {
 	if err != nil {
 		return Config{}, fmt.Errorf("parse %s: %w", path, err)
 	}
-	cfg := Config{
-		Listen:      "127.0.0.1:8080",
-		Anonymous:   false,
-		Warp:        WarpConfig{PoolSize: 2, Stack: string(warp.DefaultStack)},
-		Upstream:    UpstreamConfig{Zen: "https://opencode.ai/zen", Go: "https://opencode.ai/zen/go", Anonymous: "https://opencode.ai/inference"},
-		Retry:       RetryConfig{MaxAttempts: 3, TimeoutSeconds: 300},
-		Models:      ModelsConfig{RefreshSeconds: 300, Protocols: map[string]string{}},
-		Performance: PerformanceConfig{MaxIdleConns: 2048, MaxIdleConnsPerHost: 256, MaxConnsPerHost: 0, IdleConnTimeoutSeconds: 120, ConnectTimeoutSeconds: 5, FailureCooldownSeconds: 15},
-		Logging:     LoggingConfig{Level: "info", RingSize: 2000},
-		WebUI:       WebUIConfig{Listen: "0.0.0.0:8081", SessionTTLMinutes: 720},
-		Prefer:      TierGo,
-	}
+	cfg := defaultConfig()
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&cfg); err != nil {
@@ -450,7 +460,7 @@ func Normalize(path string, cfg Config) (Config, error) {
 	if cfg.FirstEnabledServerKey() == "" {
 		return Config{}, errors.New("at least one server key must remain enabled")
 	}
-	if !cfg.Anonymous && len(cfg.ZenKeys) == 0 && len(cfg.GoKeys) == 0 && cfg.GoOAuth == nil && cfg.ZenOAuth == nil {
+	if !cfg.HasUpstreamCredentials() && !cfg.WebUI.Enabled {
 		return Config{}, errors.New("configure a Zen API Key (zen_keys), a Go key (go_keys), or a saved Go/Zen OAuth connection; anonymous access is disabled by default and may be blocked upstream")
 	}
 	if cfg.Retry.MaxAttempts < 1 {

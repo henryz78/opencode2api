@@ -97,6 +97,7 @@ func (g *Gateway) handleHealth(w http.ResponseWriter, _ *http.Request) {
 		}
 	}
 
+	unconfigured := !g.cfg.HasUpstreamCredentials()
 	modelStatus := "ready"
 	var lastRefresh *time.Time
 	issues := make([]string, 0, 3)
@@ -106,7 +107,14 @@ func (g *Gateway) handleHealth(w http.ResponseWriter, _ *http.Request) {
 	if g.cfg.ZenOAuth != nil && g.cfg.ZenOAuth.NeedsLogin {
 		issues = append(issues, "zen_oauth_authorization_required")
 	}
-	if models.UpdatedAt.IsZero() {
+	if unconfigured {
+		modelStatus = "unconfigured"
+		if !models.UpdatedAt.IsZero() {
+			updatedAt := models.UpdatedAt.UTC()
+			lastRefresh = &updatedAt
+		}
+		issues = append(issues, "no_upstream_keys")
+	} else if models.UpdatedAt.IsZero() {
 		modelStatus = "pending"
 		issues = append(issues, "model_catalog_pending")
 	} else {
@@ -120,27 +128,26 @@ func (g *Gateway) handleHealth(w http.ResponseWriter, _ *http.Request) {
 			issues = append(issues, "model_catalog_stale")
 		}
 	}
-	if zenKeys+goKeys == 0 && !g.cfg.Anonymous {
-		issues = append(issues, "no_upstream_keys")
-	}
 	warpBlocking := g.warp != nil && warpActive == 0
 	if warpBlocking {
 		issues = append(issues, "warp_unavailable")
 	}
 	// Proxies carry Go-tier traffic whenever Go keys exist, and every lane
 	// while WARP is off; free-model traffic alone does not need them.
-	proxyBlocking := proxyHealthy == 0 && (g.warp == nil || goKeys > 0 || g.cfg.ZenOAuth != nil)
+	proxyBlocking := !unconfigured && proxyHealthy == 0 && (g.warp == nil || goKeys > 0 || g.cfg.ZenOAuth != nil)
 	if proxyHealthy == 0 {
 		issues = append(issues, "no_healthy_proxies")
 	}
 
 	status := "ok"
-	if len(issues) > 0 {
+	if unconfigured {
+		status = "setup_required"
+	} else if len(issues) > 0 {
 		status = "degraded"
 	}
 	blocking := modelStatus == "pending" || modelStatus == "empty" || warpBlocking || proxyBlocking
 	httpStatus := http.StatusOK
-	ready := !blocking
+	ready := !blocking && !unconfigured
 	if blocking {
 		httpStatus = http.StatusServiceUnavailable
 		if modelStatus == "pending" {
